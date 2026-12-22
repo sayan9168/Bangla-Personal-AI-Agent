@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+.env
+*.egg-info/
+dist/
+build/
+
+# Data & secrets
+data/
+*.db
+*.sqlite
+*.log
+.session
+*.session
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Node (for future WhatsApp bridge)
+node_modules/
+package-lock.json
