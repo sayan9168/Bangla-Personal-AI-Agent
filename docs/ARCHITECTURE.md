@@ -1,21 +1,45 @@
 # Architecture
 
+`main.py` runs everything in one asyncio process; the WhatsApp bridge is a Node child process
+(or a separate container).
+
 ```
-User (Telegram / WhatsApp)
-        │
-        ▼
-   Channel Layer
-   (telegram_bot.py / whatsapp_bot.py)
-        │
-        ▼
-     Agent.core
-        │
-   ┌────┴────┐
-   │         │
- Memory    LLM + Tools
+Telegram ── channels/telegram_bot.py ──────────────┐
+WhatsApp ── bridge/whatsapp ── web/app.py ─────────┤
+            (Node, Baileys)    channels/whatsapp_bot│
+Dashboard ─ web/static ─────── web/app.py ─────────┤
+                                                   ▼
+                      agent/gateway.py   access, rate limit, commands, per-user order
+                             │                     ▲
+                             ▼                     │ send()
+                       agent/core.py       agent/scheduler.py ── due jobs
+                    ┌────────┼──────────┐
+                    ▼        ▼          ▼
+              memory.py   llm.py     tools.py
+           vector_store   OpenAI     planner (jobs, calendar)
+             embeddings   Groq       workspace (files, shell)
+                          Ollama     web_search, email_reader
+                    └────────┬──────────┘
+                             ▼
+                      agent/db.py → data/agent.db (SQLite)
 ```
 
-- Channels only handle transport
-- Agent owns conversation logic
-- Tools are registered centrally
-- Memory is per-user and persistent on disk
+## Rules the code relies on
+
+- **User ids carry the channel**: `tg:123`, `wa:9198…`, `web:admin`. The prefix picks the sender for proactive messages.
+- **Channels only move text.** They call `Gateway.handle()` and send back what it returns; `None` means stay silent.
+- **Agent code is synchronous** and runs in threads. A per-user lock keeps one user's messages in order.
+- **All times are stored as UTC epoch seconds**; cron runs in the user's timezone.
+- **Jobs are closed only after delivery.** Failures retry with backoff (6 attempts). A task's finished text is kept
+  for the retry, so the model is not run again. Runs missed while the agent was off are sent once.
+- **Old messages are summarized after the reply**, then archived in the vector store. If the summary fails nothing is lost.
+- **Changing the embedding model is safe**: a user's memories are re-embedded at their next search.
+
+## Security model
+
+- Tool access is checked in `run_tool`, not only hidden from the model.
+- Email and web results are marked as untrusted. Scheduled tasks run without the shell and without tools that create jobs or delete data.
+- Files: every path is resolved and must stay in `data/workspace/<user>`.
+- Shell: no shell interpreter, program allowlist, no outside paths, no inherited environment, timeout.
+- WhatsApp: strangers get no reply. The number that linked the device is the owner (admin).
+- Dashboard: one password, bearer tokens in memory (a restart logs out), login rate limit, CSP.
