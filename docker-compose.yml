@@ -1,0 +1,35 @@
+# Telegram + dashboard:  docker compose up -d --build
+# With WhatsApp:         set WHATSAPP_ENABLED=true and BRIDGE_SECRET in .env, then
+#                        docker compose --profile whatsapp up -d --build
+services:
+  agent:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: 8000
+      DATA_DIR: /app/data
+      WHATSAPP_BRIDGE_URL: http://whatsapp:3001
+    ports:
+      - "127.0.0.1:8000:8000" # reach it from outside through an HTTPS proxy
+    volumes:
+      - agent-data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # for Ollama running on the host
+
+  whatsapp:
+    profiles: [whatsapp]
+    build: bridge/whatsapp
+    restart: unless-stopped
+    environment:
+      AGENT_URL: http://agent:8000
+      BRIDGE_PORT: 3001
+      BRIDGE_SECRET: ${BRIDGE_SECRET:-}
+    volumes:
+      - whatsapp-session:/data
+    depends_on: [agent]
+
+volumes:
+  agent-data:
+  whatsapp-session:

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Bangla AI Agent</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <form id="login" class="login" hidden>
+    <img src="/static/icon.svg" alt="" width="56" height="56">
+    <h1 data-agent-name>Bangla AI Agent</h1>
+    <label for="password" data-t="password"></label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="primary" data-t="login"></button>
+    <p class="error" role="alert"></p>
+    <p class="hint" data-t="loginHint"></p>
+  </form>
+
+  <div id="app" class="app" hidden>
+    <aside>
+      <div class="brand">
+        <img src="/static/icon.svg" alt="" width="32" height="32">
+        <strong data-agent-name></strong>
+      </div>
+      <nav>
+        <a href="#chat" data-t="chat"></a>
+        <a href="#reminders" data-t="reminders"></a>
+        <a href="#calendar" data-t="calendar"></a>
+        <a href="#lists" data-t="lists"></a>
+        <a href="#memory" data-t="memory"></a>
+        <a href="#channels" data-t="channels"></a>
+      </nav>
+      <div class="aside-foot">
+        <label for="user" data-t="viewing"></label>
+        <select id="user"></select>
+        <div class="row">
+          <button id="language" type="button"></button>
+          <button id="logout" type="button" data-t="logout"></button>
+        </div>
+      </div>
+    </aside>
+
+    <main>
+      <p id="notice" class="notice" role="alert" hidden></p>
+
+      <section id="chat" class="chat">
+        <header>
+          <select id="session" data-label="conversations"></select>
+          <button id="new-session" type="button" data-t="newChat"></button>
+        </header>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <form id="composer">
+          <input id="file" type="file" hidden>
+          <button id="attach" type="button" data-label="attach"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 12.5 20a5.7 5.7 0 0 1-8-8L13 3.5a3.8 3.8 0 0 1 5.4 5.4l-8.5 8.5a1.9 1.9 0 0 1-2.7-2.7L15 7"/></svg></button>
+          <button id="record" type="button" data-label="record" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+          <textarea id="text" rows="1" maxlength="8000" data-placeholder="writeHere" data-label="writeHere"></textarea>
+          <button id="send" class="primary" data-t="send"></button>
+        </form>
+        <p id="file-name" class="hint" hidden></p>
+        <p id="read-only" class="hint" data-t="readOnly" hidden></p>
+      </section>
+
+      <section id="reminders" hidden>
+        <h1 data-t="reminders"></h1>
+        <form id="job-form" class="card">
+          <label class="wide"><span data-t="what"></span><input name="text" required maxlength="2000"></label>
+          <label><span data-t="type"></span>
+            <select name="kind">
+              <option value="reminder" data-t="reminder"></option>
+              <option value="task" data-t="task"></option>
+            </select>
+          </label>
+          <label><span data-t="repeat"></span>
+            <select name="repeat">
+              <option value="once" data-t="once"></option>
+              <option value="daily" data-t="daily"></option>
+              <option value="weekly" data-t="weekly"></option>
+              <option value="cron" data-t="customCron"></option>
+            </select>
+          </label>
+          <label class="when-at"><span data-t="when"></span><input name="at" type="datetime-local" required></label>
+          <label class="when-cron" hidden><span>Cron</span><input name="cron" placeholder="0 8 * * 1-5" disabled required></label>
+          <button class="primary" data-t="add"></button>
+          <p class="hint wide" data-t="taskHint"></p>
+        </form>
+        <ul id="jobs" class="list"></ul>
+      </section>
+
+      <section id="calendar" hidden>
+        <h1 data-t="calendar"></h1>
+        <form id="event-form" class="card">
+          <label class="wide"><span data-t="title"></span><input name="title" required maxlength="200"></label>
+          <label><span data-t="start"></span><input name="start" type="datetime-local" required></label>
+          <label><span data-t="end"></span><input name="end" type="datetime-local"></label>
+          <label><span data-t="place"></span><input name="location" maxlength="200"></label>
+          <label><span data-t="remindBefore"></span>
+            <select name="remind_minutes_before">
+              <option value="" data-t="noReminder"></option>
+              <option value="10" data-t="min10"></option>
+              <option value="30" data-t="min30"></option>
+              <option value="60" data-t="hour1"></option>
+              <option value="1440" data-t="day1"></option>
+            </select>
+          </label>
+          <button class="primary" data-t="add"></button>
+        </form>
+        <ul id="events" class="list"></ul>
+      </section>
+
+      <section id="lists" hidden>
+        <h1 data-t="todos"></h1>
+        <form id="todo-form" class="card">
+          <label class="wide"><span data-t="newTodo"></span><input name="text" required maxlength="500"></label>
+          <button class="primary" data-t="add"></button>
+        </form>
+        <ul id="todos" class="list"></ul>
+        <h1 class="second" data-t="expenses"></h1>
+        <form id="expense-form" class="card">
+          <label><span data-t="amount"></span><input name="amount" type="number" min="0.01" step="0.01" required></label>
+          <label><span data-t="category"></span><input name="category" maxlength="40" list="categories"></label>
+          <label><span data-t="day"></span><input name="day" type="date"></label>
+          <label class="wide"><span data-t="note"></span><input name="note" maxlength="200"></label>
+          <button class="primary" data-t="add"></button>
+          <datalist id="categories"></datalist>
+        </form>
+        <div class="totals">
+          <input id="month" type="month" data-label="month">
+          <strong id="total"></strong>
+          <span id="by-category" class="hint"></span>
+        </div>
+        <ul id="expense-list" class="list"></ul>
+      </section>
+
+      <section id="memory" hidden>
+        <h1 data-t="memory"></h1>
+        <form id="memory-form" class="card">
+          <label class="wide"><span data-t="newFact"></span><input name="text" required maxlength="1000"></label>
+          <button class="primary" data-t="add"></button>
+        </form>
+        <input id="memory-search" type="search" data-placeholder="searchMemory" data-label="searchMemory">
+        <ul id="memories" class="list"></ul>
+      </section>
+
+      <section id="channels" hidden>
+        <h1 data-t="channels"></h1>
+        <dl id="status" class="card status"></dl>
+        <div id="whatsapp" class="card" hidden>
+          <h2>WhatsApp</h2>
+          <p id="wa-text"></p>
+          <img id="wa-qr" alt="WhatsApp QR" width="300" height="300" hidden>
+          <button id="wa-logout" type="button" class="danger" data-t="unlink" hidden></button>
+        </div>
+        <h2 data-t="people"></h2>
+        <ul id="people" class="list"></ul>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

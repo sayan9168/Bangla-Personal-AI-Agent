@@ -1,0 +1,30 @@
+# Install (project in /opt/bangla-agent, with venv and .env in place):
+#   sudo useradd --system --home-dir /opt/bangla-agent bangla-agent
+#   sudo mkdir -p /opt/bangla-agent/data
+#   sudo chown -R bangla-agent: /opt/bangla-agent/data
+#   sudo chown bangla-agent: /opt/bangla-agent/.env && sudo chmod 600 /opt/bangla-agent/.env
+#   sudo cp deploy/bangla-agent.service /etc/systemd/system/
+#   sudo systemctl enable --now bangla-agent
+#   journalctl -u bangla-agent -f
+[Unit]
+Description=Bangla Personal AI Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bangla-agent
+WorkingDirectory=/opt/bangla-agent
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/bangla-agent/venv/bin/python main.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/bangla-agent/data
+
+[Install]
+WantedBy=multi-user.target

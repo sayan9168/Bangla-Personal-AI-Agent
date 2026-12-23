@@ -1,57 +1,36 @@
 # AI Continuation Guide
 
 This document is written so **any AI coding agent** can continue this project without guessing.
+Read `ARCHITECTURE.md` next.
 
-## Current Status (as of initial commit)
+## Current status
 
-### Done
-- Full project scaffold
-- Config via pydantic-settings + `.env`
-- Telegram bot (python-telegram-bot) working path
-- Agent core with memory + basic tools
-- LLM support: OpenAI, Groq, Ollama
-- Bangla + English system prompts
-- Simple file-based per-user memory
+The original roadmap is implemented: WhatsApp bridge, vector memory and summaries, file / shell / calendar /
+email / search tools, reminders and scheduled tasks, multi-user and multi-session support, dashboard, Docker, systemd.
+Added later: voice, photos and documents, linked accounts, to-dos, expenses, weather, web pages, daily briefing, fallback model.
 
-### Not Done / Next Priority
-1. **WhatsApp full integration**
-   - Recommended: Node.js Baileys bridge
-   - Python side: FastAPI/Flask endpoint that receives `{user_id, message}` and returns reply
-   - Session persistence for WhatsApp QR login
-
-2. **Better memory**
-   - Switch from plain JSON to vector memory (ChromaDB or FAISS)
-   - Summarization of old conversations
-
-3. **More tools**
-   - Real web search (Tavily / Serper / DuckDuckGo)
-   - File operations (safe sandbox)
-   - Shell execution (restricted)
-   - Calendar / reminders
-
-4. **Proactive agent**
-   - Cron / APScheduler for scheduled messages
-   - "Check my email" style background tasks
-
-5. **Production**
-   - Dockerfile + docker-compose
-   - systemd service file
-   - Multi-user auth / rate limiting
+Tests use fakes for the LLM, IMAP and web search, so they need no keys or network.
 
 ## How to extend safely
 
-- Keep `agent/core.py` as the single entry for chat logic
-- Add new tools only in `agent/tools.py` + `TOOL_DEFINITIONS`
-- Channel code should only translate messages → `Agent.chat()` → reply
-- Never hardcode API keys
+- **New tool**: add a function with `@tool(...)` in `agent/tools.py`; put larger logic in its own module.
+  Raise `ValueError` for mistakes the model can fix. Use `available=` for anything privileged, destructive
+  or unsafe to run unattended.
+- **New command**: add it to `COMMANDS` in `agent/commands.py`. Every channel gets it.
+- **New channel**: call `gateway.handle("xx:<id>", text, name, attachment)` and `gateway.register_sender("xx", send)`.
+  Decide its default in `users._is_listed`.
+- **New setting**: add it to `config.py` and `.env.example`.
+- **Database change**: `SCHEMA` in `agent/db.py` only creates missing tables. For an existing table append to `MIGRATIONS`,
+  and leave `SCHEMA` alone. Add tables with a `user_id` to `USER_TABLES`, or `/link` will lose their rows.
+- Never hardcode API keys. Mark text from outside as untrusted.
+- Keep Baileys at 7.2.2 or later: older versions have security advisories.
 
-## Suggested next commit tasks for an AI
+## Ideas for next
 
-1. Implement a minimal FastAPI bridge (`bridge/api.py`) that WhatsApp Node can call
-2. Add real DuckDuckGo or Tavily search in `web_search`
-3. Add `Dockerfile` and `docker-compose.yml`
-4. Improve language detection (langdetect library)
-5. Add `/help` and `/lang` commands in Telegram
+1. Spoken replies (text to speech)
+2. OpenAI Responses API, for models whose tools do not work in Chat Completions
+3. Google Calendar sync
+4. Backup and export from the dashboard
 
 ## Author notes
 
