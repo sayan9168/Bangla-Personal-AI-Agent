@@ -12,6 +12,10 @@ const TEXT = {
     title: 'শিরোনাম', start: 'শুরু', end: 'শেষ', place: 'জায়গা', remindBefore: 'রিমাইন্ডার', noReminder: 'না',
     min10: '১০ মিনিট আগে', min30: '৩০ মিনিট আগে', hour1: '১ ঘণ্টা আগে', day1: '১ দিন আগে',
     newFact: 'যা মনে রাখতে হবে', searchMemory: 'স্মৃতি ও পুরনো আলাপে খোঁজো', people: 'ব্যবহারকারী', unlink: 'WhatsApp আনলিংক করো',
+    lists: 'কাজ ও খরচ', todos: 'কাজের তালিকা', newTodo: 'নতুন কাজ', done: 'হয়েছে', noTodos: 'কোনো কাজ বাকি নেই।',
+    expenses: 'খরচ', amount: 'টাকা', category: 'কীসে', day: 'তারিখ', note: 'নোট', month: 'মাস', noExpenses: 'এই মাসে কোনো খরচ লেখা নেই।',
+    attach: 'ফাইল বা ছবি দাও', record: 'ভয়েস রেকর্ড করো', recording: 'রেকর্ড হচ্ছে… শেষ করতে মাইক বাটন চাপো', noMic: 'মাইক্রোফোন ব্যবহার করা যাচ্ছে না।',
+    briefing: 'রোজকার ব্রিফিং', voice: 'ভয়েস মেসেজ', photos: 'ছবি বোঝা', linked: 'যুক্ত',
     remove: 'মোছো', cancel: 'বাতিল', noJobs: 'কোনো রিমাইন্ডার নেই।', noEvents: 'সামনে কোনো ইভেন্ট নেই।', noMemories: 'কিছু পাওয়া যায়নি।',
     model: 'মডেল', on: 'চালু', off: 'বন্ধ', email: 'ইমেইল পড়া', shell: 'Shell টুল', access: 'Telegram-এ কারা', listed: 'শুধু ALLOWED_USERS', everyone: 'সবাই (ALLOWED_USERS খালি)',
     admin: 'অ্যাডমিন', blocked: 'অনুমতি নেই', me: 'আমি (ড্যাশবোর্ড)', failed: 'পাঠানো যায়নি', archived: 'পুরনো আলাপ',
@@ -31,6 +35,10 @@ const TEXT = {
     title: 'Title', start: 'Start', end: 'End', place: 'Place', remindBefore: 'Reminder', noReminder: 'None',
     min10: '10 minutes before', min30: '30 minutes before', hour1: '1 hour before', day1: '1 day before',
     newFact: 'Something to remember', searchMemory: 'Search memory and old conversations', people: 'Users', unlink: 'Unlink WhatsApp',
+    lists: 'To-do and expenses', todos: 'To-do list', newTodo: 'New item', done: 'Done', noTodos: 'Nothing left to do.',
+    expenses: 'Expenses', amount: 'Amount', category: 'Category', day: 'Date', note: 'Note', month: 'Month', noExpenses: 'No expenses this month.',
+    attach: 'Attach a file or photo', record: 'Record a voice message', recording: 'Recording… press the microphone to stop', noMic: 'The microphone cannot be used.',
+    briefing: 'Daily briefing', voice: 'Voice messages', photos: 'Photos', linked: 'linked',
     remove: 'Delete', cancel: 'Cancel', noJobs: 'No reminders.', noEvents: 'No upcoming events.', noMemories: 'Nothing found.',
     model: 'Model', on: 'On', off: 'Off', email: 'Email reading', shell: 'Shell tool', access: 'Telegram access', listed: 'Only ALLOWED_USERS', everyone: 'Everyone (ALLOWED_USERS is empty)',
     admin: 'admin', blocked: 'not allowed', me: 'Me (dashboard)', failed: 'Not delivered', archived: 'Old conversation',
@@ -39,7 +47,7 @@ const TEXT = {
   },
 }
 
-const ME = 'web:admin'
+let ME = 'web:admin' // another id once the dashboard is linked to an app
 const $ = (selector) => document.querySelector(selector)
 const storage = {
   // Storage can be blocked inside an iframe; the page still works without it.
@@ -81,8 +89,11 @@ async function api(path, { method = 'GET', body, query = {} } = {}) {
   try {
     res = await fetch(`/api/${path}?${new URLSearchParams(query)}`, {
       method,
-      headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
-      body: body && JSON.stringify(body),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body && !(body instanceof FormData) && { 'Content-Type': 'application/json' }),
+      },
+      body: body instanceof FormData ? body : body && JSON.stringify(body),
     })
   } catch {
     throw new Error(t('offline'))
@@ -110,7 +121,7 @@ async function attempt(action) {
 
 // --- pages ----------------------------------------------------------------
 
-const pages = { chat: loadChat, reminders: loadJobs, calendar: loadEvents, memory: loadMemories, channels: loadChannels }
+const pages = { chat: loadChat, reminders: loadJobs, calendar: loadEvents, lists: loadLists, memory: loadMemories, channels: loadChannels }
 const page = () => (location.hash.slice(1) in pages ? location.hash.slice(1) : 'chat')
 
 function showPage() {
@@ -147,18 +158,26 @@ $('#composer').addEventListener('submit', async (event) => {
   event.preventDefault()
   const input = $('#text')
   const text = input.value.trim()
-  if (!text || sending) return
+  const file = attached
+  if ((!text && !file) || sending) return
   sending = true
   input.value = ''
-  $('#composer button').disabled = true
+  attach(null)
+  $('#send').disabled = true
   $('#messages .empty')?.remove()
-  const mine = bubble('user', text)
+  const mine = bubble('user', [file && `📎 ${file.name}`, text].filter(Boolean).join('\n'))
   const pending = bubble('assistant pending', t('thinking'))
   $('#messages').append(mine, pending)
   scrollDown()
   await attempt(async () => {
     try {
-      const { reply } = await api('chat', { method: 'POST', body: { text } })
+      let body = { text }
+      if (file) {
+        body = new FormData()
+        body.append('text', text)
+        body.append('file', file, file.name)
+      }
+      const { reply } = await api(file ? 'chat/file' : 'chat', { method: 'POST', body })
       pending.replaceWith(bubble('assistant', reply))
       scrollDown()
       // Commands and errors are not part of the stored conversation, so leave
@@ -169,17 +188,68 @@ $('#composer').addEventListener('submit', async (event) => {
         sending = false
         await loadChat()
       }
+      if (/^\/(link|unlink)\b/.test(text)) {
+        ME = user = (await api('status')).me
+        await loadPeople()
+      }
     } catch (err) {
       pending.remove()
       mine.remove()
       input.value ||= text
+      if (file && !attached) attach(file)
       throw err
     } finally {
       sending = false
-      $('#composer button').disabled = false
+      $('#send').disabled = false
     }
   })
   input.focus()
+})
+
+// --- files and voice --------------------------------------------------------
+
+let attached = null
+let recorder = null
+
+function attach(file) {
+  attached = file
+  $('#file').value = ''
+  $('#file-name').textContent = file ? `📎 ${file.name} ✕` : ''
+  $('#file-name').hidden = !file
+}
+
+$('#attach').addEventListener('click', () => $('#file').click())
+$('#file').addEventListener('change', (event) => {
+  const [file] = event.target.files
+  if (file) attach(file)
+})
+$('#file-name').addEventListener('click', () => !recorder && attach(null))
+
+$('#record').addEventListener('click', () => {
+  if (recorder) return recorder.stop()
+  attempt(async () => {
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      throw new Error(t('noMic')) // refused, no device, or the page is not on HTTPS
+    }
+    const chunks = []
+    recorder = new MediaRecorder(stream)
+    recorder.addEventListener('dataavailable', (event) => chunks.push(event.data))
+    recorder.addEventListener('stop', () => {
+      for (const track of stream.getTracks()) track.stop()
+      const type = recorder.mimeType
+      recorder = null
+      $('#record').setAttribute('aria-pressed', 'false')
+      attach(new File(chunks, type.includes('mp4') ? 'voice.m4a' : 'voice.webm', { type }))
+      $('#composer').requestSubmit()
+    })
+    recorder.start()
+    $('#record').setAttribute('aria-pressed', 'true')
+    $('#file-name').textContent = t('recording')
+    $('#file-name').hidden = false
+  })
 })
 
 $('#text').addEventListener('keydown', (event) => {
@@ -219,11 +289,12 @@ function item(title, details, action) {
   for (const [text, className] of details) if (text) body.append(el('small', { textContent: text, className: className ?? '' }))
   const li = el('li', {}, body)
   if (action) {
-    const button = el('button', { type: 'button', className: 'danger', textContent: action.label })
+    const { method = 'DELETE', path, label } = action
+    const button = el('button', { type: 'button', className: method === 'DELETE' ? 'danger' : '', textContent: label })
     button.addEventListener('click', () => attempt(async () => {
       button.disabled = true
       try {
-        await api(action.path, { method: 'DELETE', query: { user } })
+        await api(path, { method, query: { user } })
         await pages[page()]()
       } finally {
         button.disabled = false
@@ -261,6 +332,29 @@ async function loadEvents() {
     { path: `events/${event.id}`, label: t('remove') },
   )), t('noEvents'))
 }
+
+async function loadLists() {
+  const month = $('#month').value
+  const [todos, expenses] = await Promise.all([
+    api('todos', { query: { user } }),
+    api('expenses', { query: { user, month } }),
+  ])
+  if (month !== $('#month').value) return // another month was chosen meanwhile
+  $('#month').value = expenses.start.slice(0, 7)
+  fill('#todos', todos.map((todo) => item(todo.text, [], {
+    path: `todos/${todo.id}/done`, method: 'POST', label: t('done'),
+  })), t('noTodos'))
+  $('#total').textContent = expenses.money
+  $('#by-category').textContent = expenses.categories.map((c) => `${c.category} ${c.money}`).join(' · ')
+  $('#categories').replaceChildren(...expenses.categories.map((c) => new Option(c.category)))
+  fill('#expense-list', expenses.entries.map((e) => item(
+    `${e.money} · ${e.category}`,
+    [[[e.day, e.note].filter(Boolean).join(' · ')]],
+    { path: `expenses/${e.id}`, label: t('remove') },
+  )), t('noExpenses'))
+}
+
+$('#month').addEventListener('change', () => attempt(loadLists))
 
 async function loadMemories() {
   const q = $('#memory-search').value.trim()
@@ -301,6 +395,9 @@ function onSubmit(selector, path, toBody) {
 
 onSubmit('#memory-form', 'memories', (form) => form)
 
+onSubmit('#todo-form', 'todos', (form) => form)
+onSubmit('#expense-form', 'expenses', (form) => ({ ...form, amount: Number(form.amount) }))
+
 onSubmit('#event-form', 'events', (form) => ({
   ...form,
   end: form.end || null,
@@ -334,6 +431,8 @@ async function loadChannels() {
     Telegram: status.telegram,
     WhatsApp: wa.state,
     [t('access')]: t(status.access_list ? 'listed' : 'everyone'),
+    [t('voice')]: status.voice ?? t('off'),
+    [t('photos')]: status.photos ?? t('off'),
     [t('email')]: t(status.email ? 'on' : 'off'),
     [t('shell')]: t(status.shell ? 'on' : 'off'),
   }
@@ -350,7 +449,7 @@ async function loadChannels() {
   if (wa.qr) $('#wa-qr').src = wa.qr
   $('#wa-logout').hidden = wa.state !== 'connected'
   fill('#people', people.map((p) => item(personName(p), [
-    [[p.id, p.timezone, p.admin && t('admin')].filter(Boolean).join(' · ')],
+    [[p.id, p.timezone, p.admin && t('admin'), p.linked.length && `${t('linked')}: ${p.linked.join(', ')}`].filter(Boolean).join(' · ')],
     [!p.allowed && t('blocked'), 'error'],
   ])), '')
 }
@@ -397,6 +496,7 @@ function showLogin() {
 
 async function start() {
   const status = await api('status')
+  ME = user = status.me
   for (const node of document.querySelectorAll('[data-agent-name]')) node.textContent = status.agent_name
   document.title = status.agent_name
   if (!storage.get('language')) language = status.language

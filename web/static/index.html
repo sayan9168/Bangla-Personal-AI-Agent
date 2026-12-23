@@ -28,6 +28,7 @@
         <a href="#chat" data-t="chat"></a>
         <a href="#reminders" data-t="reminders"></a>
         <a href="#calendar" data-t="calendar"></a>
+        <a href="#lists" data-t="lists"></a>
         <a href="#memory" data-t="memory"></a>
         <a href="#channels" data-t="channels"></a>
       </nav>
@@ -51,9 +52,13 @@
         </header>
         <div id="messages" class="messages" aria-live="polite"></div>
         <form id="composer">
-          <textarea id="text" rows="1" maxlength="8000" required data-placeholder="writeHere" data-label="writeHere"></textarea>
-          <button class="primary" data-t="send"></button>
+          <input id="file" type="file" hidden>
+          <button id="attach" type="button" data-label="attach"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 12.5 20a5.7 5.7 0 0 1-8-8L13 3.5a3.8 3.8 0 0 1 5.4 5.4l-8.5 8.5a1.9 1.9 0 0 1-2.7-2.7L15 7"/></svg></button>
+          <button id="record" type="button" data-label="record" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+          <textarea id="text" rows="1" maxlength="8000" data-placeholder="writeHere" data-label="writeHere"></textarea>
+          <button id="send" class="primary" data-t="send"></button>
         </form>
+        <p id="file-name" class="hint" hidden></p>
         <p id="read-only" class="hint" data-t="readOnly" hidden></p>
       </section>
 
@@ -102,6 +107,30 @@
           <button class="primary" data-t="add"></button>
         </form>
         <ul id="events" class="list"></ul>
+      </section>
+
+      <section id="lists" hidden>
+        <h1 data-t="todos"></h1>
+        <form id="todo-form" class="card">
+          <label class="wide"><span data-t="newTodo"></span><input name="text" required maxlength="500"></label>
+          <button class="primary" data-t="add"></button>
+        </form>
+        <ul id="todos" class="list"></ul>
+        <h1 class="second" data-t="expenses"></h1>
+        <form id="expense-form" class="card">
+          <label><span data-t="amount"></span><input name="amount" type="number" min="0.01" step="0.01" required></label>
+          <label><span data-t="category"></span><input name="category" maxlength="40" list="categories"></label>
+          <label><span data-t="day"></span><input name="day" type="date"></label>
+          <label class="wide"><span data-t="note"></span><input name="note" maxlength="200"></label>
+          <button class="primary" data-t="add"></button>
+          <datalist id="categories"></datalist>
+        </form>
+        <div class="totals">
+          <input id="month" type="month" data-label="month">
+          <strong id="total"></strong>
+          <span id="by-category" class="hint"></span>
+        </div>
+        <ul id="expense-list" class="list"></ul>
       </section>
 
       <section id="memory" hidden>

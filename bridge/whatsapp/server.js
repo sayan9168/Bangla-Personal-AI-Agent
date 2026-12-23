@@ -19,7 +19,7 @@ async function readJson(req) {
   }
 }
 
-/** `whatsapp` provides status(), send(phone, text) and logout(). */
+/** `whatsapp` provides status(), send(phone, text), media(id) => Buffer or null, and logout(). */
 export function createApi(secret, whatsapp) {
   return createServer(async (req, res) => {
     const reply = (status, body) => {
@@ -39,6 +39,12 @@ export function createApi(secret, whatsapp) {
         }
         await whatsapp.send(to, text)
         return reply(200, { ok: true })
+      }
+      if (route.startsWith('GET /media/')) {
+        const data = await whatsapp.media(req.url.slice('/media/'.length))
+        if (!data) return reply(404, { error: 'no such media' })
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+        return res.end(data)
       }
       if (route === 'POST /logout') {
         await whatsapp.logout()

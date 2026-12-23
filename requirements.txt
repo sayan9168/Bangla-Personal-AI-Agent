@@ -9,4 +9,6 @@ croniter>=6.0
 faiss-cpu>=1.9
 numpy>=1.26
 ddgs>=9.0
+pypdf>=6.0
+python-multipart>=0.0.18
 tzdata  # timezone names on Windows and slim images

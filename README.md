@@ -19,9 +19,13 @@
 - Understands **Bangla, Banglish and English** and answers in the same way
 - **Memory**: separate conversations per user, automatic summaries, long-term vector memory (FAISS)
 - **Reminders and scheduled tasks**: "remind me at 8", "every morning send me the news", "tell me when new mail arrives"
-- **Tools**: web search, calculator, calendar, private file workspace, email reading (IMAP), restricted shell
+- **Voice messages, photos, PDF and DOCX**: send them on Telegram, WhatsApp or the dashboard
+- **To-do list and expense book**, in chat ("ajke cha 20 taka") or on the dashboard
+- **Daily briefing**: weather, events, reminders, to-dos and yesterday's spending
+- **One memory everywhere**: link Telegram, WhatsApp and the dashboard with `/link`
+- **Tools**: web search, reading web pages, weather, calculator, calendar, private file workspace, email reading (IMAP), restricted shell
 - **Multi-user**: allow list, admins, rate limit; every user has their own data
-- **LLM**: OpenAI, Groq or Ollama (local), all with tool calling
+- **LLM**: OpenAI, Groq or Ollama (local), all with tool calling and an optional fallback model
 - **Docker** and **systemd** files
 
 ---
@@ -89,6 +93,12 @@ They work on Telegram, WhatsApp and the dashboard.
 | `/new`, `/sessions`, `/switch 3`, `/clear` | Conversations |
 | `/remember <text>`, `/memory`, `/forget 5`, `/forget all` | Saved facts |
 | `/reminders`, `/cancel 2`, `/calendar` | Reminders, tasks, events |
+| `/snooze 10` | Last reminder again in 10 minutes |
+| `/briefing 08:00 Kolkata`, `/briefing now`, `/briefing off` | Daily briefing |
+| `/weather Kolkata` | Weather |
+| `/todo milk, eggs`, `/done 4` | To-do list |
+| `/spent 120 food lunch`, `/expenses 2026-12` | Expenses |
+| `/link`, `/unlink` | Share one memory between your apps |
 | `/lang bn`, `en`, `banglish`, `auto` | Answer language |
 | `/tz Asia/Dhaka` | Timezone |
 | `/id` | Your id, for `ALLOWED_USERS` |
@@ -102,6 +112,13 @@ Every setting is explained in [`.env.example`](.env.example). Worth knowing:
 - **Models**: leave `MODEL_NAME` empty for a current default. `llama-3.3-70b-versatile` no longer works on
   Groq's free and developer plans, and `gpt-4o-mini` ends on 14 January 2027. On OpenAI choose a model that supports tools in
   Chat Completions.
+- **Voice and photos** need a Groq or OpenAI key (photos also work with a local Ollama vision model). The files are
+  sent to that provider. If Bangla voice messages come out as Hindi, set your language with `/lang bn`.
+- **Limits**: Groq's documented base limits are low (8,000 tokens a minute and 100 requests a day per model). Set
+  `FALLBACK_PROVIDER` so that the agent goes on with another model.
+- **Linking**: the account that enters the code moves its data to the account that made it. `/unlink` separates the
+  app again, but the data stays with the main account.
+- **Weather** comes from [Open-Meteo](https://open-meteo.com/), free for non-commercial use.
 - **Memory search**: without an embedding provider the agent matches spelling, not meaning.
   For real semantic search use `EMBEDDING_PROVIDER=openai`, or `ollama` after `ollama pull bge-m3`.
 - **Email and shell** are for admins only: `ADMIN_USERS`, the dashboard, and the linked WhatsApp owner.

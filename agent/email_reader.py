@@ -1,11 +1,10 @@
 """Read-only IMAP access. Messages are never marked as read."""
 import email
 import email.policy
-import html
 import imaplib
-import re
 from typing import Dict, List
 
+from agent.documents import html_to_text
 from config import settings
 
 
@@ -39,8 +38,7 @@ def parse(raw: bytes) -> Dict[str, str]:
         except (LookupError, ValueError):  # unknown or broken charset
             text = (body.get_payload(decode=True) or b"").decode("utf-8", errors="replace")
         if body.get_content_type() == "text/html":
-            text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
-            text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+            text = html_to_text(text)
     return {
         "from": str(message.get("From", "")),
         "subject": str(message.get("Subject", "")),

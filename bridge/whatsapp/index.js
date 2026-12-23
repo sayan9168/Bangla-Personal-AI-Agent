@@ -1,9 +1,11 @@
 // WhatsApp Web <-> Python agent. See channels/whatsapp_bot.py for the other side.
+import { randomUUID } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from 'baileys'
@@ -35,6 +37,8 @@ let sock = null
 let state = { state: 'starting', qr: null, me: null }
 let failures = 0
 const seen = new SeenIds()
+const MAX_MEDIA = 10 * 1024 * 1024
+const waiting = new Map() // messages with media, while the agent answers them
 
 async function connect() {
   await mkdir(SESSION_DIR, { recursive: true, mode: 0o700 })
@@ -101,9 +105,35 @@ async function onMessage(msg) {
   )
   if (!incoming || !seen.add(msg.key.id)) return
 
-  const { jid, phone, text, isSelf, name } = incoming
-  const answer = await askAgent({ phone, text, is_self: isSelf, name })
-  if (answer) await sock.sendMessage(jid, { text: answer })
+  const { jid, phone, text, isSelf, name, attachment } = incoming
+  const id = randomUUID()
+  if (attachment) waiting.set(id, msg)
+  try {
+    const answer = await askAgent({
+      phone, text, is_self: isSelf, name, attachment: attachment && { id, ...attachment },
+    })
+    if (answer) await sock.sendMessage(jid, { text: answer })
+  } finally {
+    waiting.delete(id)
+  }
+}
+
+/** Called by the agent, and only for people who may use it. */
+async function download(id) {
+  const msg = waiting.get(id)
+  if (!msg) return null
+  const stream = await downloadMediaMessage(msg, 'stream', {}, {
+    logger,
+    reuploadRequest: sock.updateMediaMessage,
+  })
+  const chunks = []
+  let size = 0
+  for await (const chunk of stream) {
+    size += chunk.length
+    if (size > MAX_MEDIA) throw Object.assign(new Error('media too large'), { status: 413 })
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
 }
 
 async function askAgent(body) {
@@ -131,6 +161,7 @@ const api = createApi(BRIDGE_SECRET, {
     if (state.state !== 'connected') throw new Error('WhatsApp is not connected')
     await sock.sendMessage(`${phone}@s.whatsapp.net`, { text })
   },
+  media: download,
   async logout() {
     if (state.state !== 'connected') throw new Error('WhatsApp is not connected')
     await sock.logout() // closes the connection; onConnection then shows a new QR

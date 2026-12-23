@@ -1,9 +1,10 @@
 import asyncio
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import vector_store
+from agent import users, vector_store
 from agent.gateway import Gateway
 from agent.llm import LLMClient, _to_ollama
 from agent.memory import Memory
@@ -73,10 +74,10 @@ def test_split_message():
 def test_llm_request_shapes(monkeypatch):
     monkeypatch.setattr(settings, "llm_provider", "openai")
     monkeypatch.setattr(settings, "openai_api_key", "k")
-    client = LLMClient()
+    client = LLMClient().clients[0]
     assert client.model == "gpt-6-luna" and client._reasoning_effort() == "none"
     monkeypatch.setattr(settings, "model_name", "gpt-4o-mini")
-    assert LLMClient()._reasoning_effort() == ""
+    assert LLMClient().clients[0]._reasoning_effort() == ""
 
     call = {"id": "1", "type": "function", "function": {"name": "f", "arguments": '{"a": 1}'}}
     converted = _to_ollama({"role": "assistant", "content": None, "tool_calls": [call]})
@@ -145,3 +146,69 @@ def test_whatsapp_endpoint(web, llm):
     assert post(phone="919811111111").json() == {"reply": None}  # a contact
     assert llm.requests == []
     assert post(phone="919800000000", is_self=True).json() == {"reply": "ok"}
+
+
+def test_dashboard_lists_and_files(web, llm):
+    assert web.post("/api/chat/file", files={"file": b"x"}).status_code == 401
+    login(web)
+    web.post("/api/todos", json={"text": "দুধ"})
+    assert [t["text"] for t in web.get("/api/todos").json()] == ["দুধ"]
+    assert web.post("/api/todos/1/done").status_code == 200
+    assert web.post("/api/todos/1/done").status_code == 404
+    web.post("/api/expenses", json={"amount": 120.5, "category": "চা"})
+    report = web.get("/api/expenses").json()
+    assert report["money"] == "₹120.50" and report["entries"][0]["category"] == "চা"
+    assert web.post("/api/expenses", json={"amount": -1}).status_code == 400
+    assert web.get("/api/expenses", params={"month": "x"}).status_code == 400
+
+    files = {"file": ("note.txt", "গোপন কথা".encode(), "text/plain")}
+    assert web.post("/api/chat/file", files=files, data={"text": "পড়ো"}).json()["reply"] == "ok"
+    assert "গোপন কথা" in llm.requests[-1]["messages"][-1]["content"]
+    assert web.post("/api/chat/file", data={"text": "x"}).status_code == 400
+
+
+def test_odd_and_large_requests(web):
+    big = b"x" * 11_000_000
+    assert web.post("/api/login", content=big).status_code == 413  # before the login
+    assert web.post("/bridge/whatsapp/incoming", content=big).status_code == 413
+    login(web)
+    assert web.post("/api/chat/file", files={"file": big}).status_code == 413
+    assert web.delete(f"/api/memories/{10**30}").status_code == 400
+    assert web.get("/api/chat", params={"user": "tg:404"}).status_code == 404
+    assert web.get("/static/..%2f..%2fapp.py").status_code == 404
+
+
+def test_linked_dashboard_shows_the_shared_account(web, llm):
+    login(web)
+    code = users.link_codes.create("tg:1")
+    users.ensure("tg:1", "Rina")
+    users.touch("tg:1")
+    web.post("/api/memories", json={"text": "from the dashboard"})
+    web.post("/api/chat", json={"text": f"/link {code} yes"})
+    assert web.get("/api/status").json()["me"] == "tg:1"
+    people = web.get("/api/users").json()
+    assert [(p["id"], p["linked"], p["admin"]) for p in people] == [("tg:1", ["web:admin"], True)]
+    assert web.get("/api/memories").json()[0]["content"] == "from the dashboard"
+    web.post("/api/chat", json={"text": "hi"})
+    assert web.get("/api/chat", params={"user": "tg:1"}).json()["messages"][0]["content"] == "hi"
+
+
+def test_whatsapp_attachment_is_fetched_from_the_bridge(web, llm, monkeypatch):
+    calls = []
+
+    async def request(self, method, path, **kwargs):
+        calls.append(path)
+        return httpx.Response(200, content="বাজারের ফর্দ".encode())
+
+    monkeypatch.setattr(WhatsAppChannel, "_request", request)
+    body = {
+        "phone": "919800000000", "text": "", "is_self": False,
+        "attachment": {"id": "ab-1", "mime": "text/plain", "name": "l.txt", "size": 9},
+    }
+    post = lambda: web.post("/bridge/whatsapp/incoming", json=body, headers={"X-Bridge-Secret": "s3cret"})  # noqa: E731
+    assert post().json() == {"reply": None} and not calls  # a stranger: nothing is downloaded
+    body["is_self"] = True
+    assert post().json() == {"reply": "ok"} and calls == ["/media/ab-1"]
+    assert "বাজারের ফর্দ" in llm.requests[0]["messages"][-1]["content"]
+    body["attachment"]["id"] = "../status"
+    assert post().status_code == 422

@@ -1,5 +1,6 @@
 """Reminders, recurring agent tasks and calendar events."""
 import datetime as dt
+import re
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
@@ -11,6 +12,7 @@ from agent.language import BANGLA_DIGITS
 MAX_ACTIVE_JOBS = 50
 MIN_TASK_INTERVAL = 5 * 60  # every task run costs LLM calls
 MAX_ATTEMPTS = 6
+MAX_YEAR = 2200  # far enough, and always printable
 
 
 def parse_time(value: str, tz: ZoneInfo) -> int:
@@ -19,6 +21,8 @@ def parse_time(value: str, tz: ZoneInfo) -> int:
         parsed = dt.datetime.fromisoformat(value.strip().translate(BANGLA_DIGITS))
     except ValueError:
         raise ValueError(f"cannot read time {value!r}, use YYYY-MM-DD HH:MM") from None
+    if not 1970 < parsed.year < MAX_YEAR:
+        raise ValueError(f"the year must be between 1971 and {MAX_YEAR - 1}")
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=tz)
     return int(parsed.timestamp())
@@ -69,7 +73,10 @@ def create_job(
         _check_cron(cron, kind, tz)
         next_run = next_cron(cron, tz)
     elif in_minutes:
-        next_run = db.now() + int(float(in_minutes) * 60)
+        minutes = float(in_minutes)
+        if not 0 < minutes <= 10 * 366 * 24 * 60:  # also refuses nan
+            raise ValueError("in_minutes must be more than 0 and at most 10 years")
+        next_run = db.now() + max(1, int(minutes * 60))
     else:
         next_run = parse_time(at, tz)
     if next_run <= db.now():
@@ -134,11 +141,50 @@ def due_jobs() -> List[Dict[str, Any]]:
     ]
 
 
-def finish_job(job: Dict[str, Any]) -> None:
+def snooze(user_id: str, minutes: float) -> Dict[str, Any]:
+    """Send the reminder that was delivered last once more."""
+    last = db.query_one(
+        "SELECT text FROM jobs WHERE user_id = ? AND kind = 'reminder' AND last_sent > ?"
+        " ORDER BY last_sent DESC, id DESC LIMIT 1",
+        user_id, db.now() - 24 * 3600,
+    )
+    if not last:
+        raise ValueError("no reminder was sent in the last 24 hours")
+    return create_job(user_id, "reminder", last["text"], in_minutes=minutes)
+
+
+def set_briefing(user_id: str, at: str, city: str) -> Dict[str, Any]:
+    """One daily briefing per user; a new one replaces the old one."""
+    match = re.fullmatch(r"(\d{1,2})[:.](\d{2})", at.strip().translate(BANGLA_DIGITS))
+    if not match or int(match[1]) > 23 or int(match[2]) > 59:
+        raise ValueError("the time must look like 08:00")
+    cron = f"{int(match[2])} {int(match[1])} * * *"
+    with db.transaction():
+        cancel_briefing(user_id)
+        return _insert_job(
+            user_id, "briefing", city.strip()[:80] or "Kolkata",
+            next_cron(cron, users.timezone_of(user_id)), cron,
+        )
+
+
+def cancel_briefing(user_id: str) -> bool:
+    return (
+        db.execute(
+            "UPDATE jobs SET status = 'cancelled'"
+            " WHERE user_id = ? AND kind = 'briefing' AND status = 'active'",
+            user_id,
+        ).rowcount
+        > 0
+    )
+
+
+def finish_job(job: Dict[str, Any], sent: bool = True) -> None:
     """Schedule the next run, or close a one-off job.
 
     Runs missed while the agent was off are not replayed one by one.
     """
+    if sent:
+        db.execute("UPDATE jobs SET last_sent = ? WHERE id = ?", db.now(), job["id"])
     if job["cron"]:
         db.execute(
             "UPDATE jobs SET next_run = ?, attempts = 0, last_error = NULL WHERE id = ?",
@@ -161,7 +207,7 @@ def fail_job(job: Dict[str, Any], error: str) -> bool:
         )
         return True
     if job["cron"]:
-        finish_job(job)
+        finish_job(job, sent=False)
         db.execute("UPDATE jobs SET last_error = ? WHERE id = ?", error[:300], job["id"])
     else:
         db.execute(
@@ -195,6 +241,8 @@ def add_event(
     with db.transaction():
         job_id = None
         if remind_minutes_before is not None:
+            if not 0 <= int(remind_minutes_before) <= 366 * 24 * 60:
+                raise ValueError("remind_minutes_before must be between 0 and one year")
             remind_at = starts_at - int(remind_minutes_before) * 60
             if remind_at <= db.now():
                 raise ValueError("the reminder time is already past")

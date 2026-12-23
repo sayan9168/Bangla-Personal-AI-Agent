@@ -115,6 +115,13 @@ form.card button { justify-self: start; }
 #whatsapp h2 { margin-top: 0; }
 #wa-qr { display: block; max-width: 100%; height: auto; margin-bottom: 1rem; background: #fff; border-radius: 8px; }
 
+.second { margin-top: 2.5rem; }
+.totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
+.totals strong { font-size: 1.25rem; }
+#attach svg, #record svg { display: block; margin: .15rem 0; }
+#record[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--panel); }
+#file-name { margin-top: .5rem; overflow-wrap: anywhere; }
+
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

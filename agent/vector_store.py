@@ -92,6 +92,13 @@ def _delete(where: str, user_id: str, *params: Any) -> int:
     return count
 
 
+def forget_index(*user_ids: str) -> None:
+    """Call after rows changed hands outside this module."""
+    with _lock:
+        for user_id in user_ids:
+            _invalidate(user_id)
+
+
 def _invalidate(user_id: str) -> None:
     for key in [k for k in _indexes if k[0] == user_id]:
         del _indexes[key]

@@ -31,7 +31,11 @@ class Agent:
             *self.memory.get_history(),
             {"role": "user", "content": user_message},
         ]
-        reply = self._run(messages, ToolContext(self.user_id)) or "(no response)"
+        ctx = ToolContext(self.user_id)
+        ctx.allow_urls(m["content"] for m in messages if m["role"] == "user")
+        reply = self._run(messages, ctx) or (
+            "উত্তরটা ফাঁকা এল। আবার বলো।" if ctx.bn else "The answer came back empty. Please ask again."
+        )
         self.memory.add("user", user_message)
         self.memory.add("assistant", reply)
         return reply
@@ -42,7 +46,9 @@ class Agent:
             {"role": "system", "content": self._system_prompt(instruction)},
             {"role": "user", "content": TASK_PROMPT + instruction},
         ]
-        reply = self._run(messages, ToolContext(self.user_id, unattended=True)).strip()
+        ctx = ToolContext(self.user_id, unattended=True)
+        ctx.allow_urls([instruction])
+        reply = self._run(messages, ctx).strip()
         return "" if reply.strip("`*. ") == NO_UPDATE else reply
 
     def compact_memory(self) -> bool:

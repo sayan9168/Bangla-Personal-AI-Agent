@@ -152,4 +152,4 @@ class Memory:
 
 def deliver_to_history(user_id: str, text: str) -> None:
     """Record a proactive message so the agent knows it sent it."""
-    Memory(user_id).add("assistant", text)
+    Memory(users.resolve(user_id)).add("assistant", text)

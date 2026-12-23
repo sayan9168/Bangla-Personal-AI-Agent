@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     model_name: str = ""
     reasoning_effort: str = ""
 
+    # Used when the main provider fails (outage, rate limit)
+    fallback_provider: Literal["", "openai", "groq", "ollama"] = ""
+    fallback_model: str = ""
+
+    # Voice messages and photos. auto = a provider that has a key
+    stt_provider: Literal["auto", "off", "openai", "groq"] = "auto"
+    stt_model: str = ""
+    vision_provider: Literal["auto", "off", "openai", "groq", "ollama"] = "auto"
+    vision_model: str = ""
+
     # Long-term memory
     embedding_provider: Literal["auto", "local", "openai", "ollama"] = "auto"
     embedding_model: str = ""
@@ -60,6 +70,7 @@ class Settings(BaseSettings):
     dashboard_password: str = ""
 
     # Tools
+    currency: str = "₹"
     tavily_api_key: str = ""
     serper_api_key: str = ""
     shell_enabled: bool = False
@@ -85,6 +96,9 @@ class Settings(BaseSettings):
     @property
     def model(self) -> str:
         return self.model_name or DEFAULT_MODELS[self.llm_provider]
+
+    def api_key(self, provider: str) -> str:
+        return {"openai": self.openai_api_key, "groq": self.groq_api_key}.get(provider, "")
 
     @property
     def email_enabled(self) -> bool:

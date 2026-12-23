@@ -1,5 +1,6 @@
 """Detect Bangla script, Banglish (Bangla in Latin letters) and English."""
 import re
+from typing import Optional
 
 BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
@@ -22,6 +23,17 @@ _BANGLISH = set(
     nomoskar nomoshkar assalamu
     """.split()
 )
+
+
+def clean_text(text: str) -> str:
+    """Drop NUL and lone surrogates, which SQLite and HTTP cannot store."""
+    return text.replace("\0", "").encode("utf-8", "ignore").decode("utf-8")
+
+
+def parse_id(value: str) -> Optional[int]:
+    """'5', '#5' or '৫' -> 5; None for anything else."""
+    value = value.strip().lstrip("#")
+    return int(value) if value.isdecimal() and len(value) <= 15 else None
 
 
 def detect_language(text: str, default: str = "bn") -> str:

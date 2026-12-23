@@ -3,16 +3,40 @@ import contextlib
 import logging
 from typing import List, Optional
 
-from telegram import BotCommand, Update
+from telegram import BotCommand, Message, Update
 from telegram.constants import ChatAction, MessageLimit
 from telegram.error import InvalidToken, TelegramError
 from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from agent.commands import COMMANDS
 from agent.gateway import Gateway
+from agent.media import MAX_BYTES, Attachment
 from config import settings
 
 logger = logging.getLogger(__name__)
+
+
+CONTENT = (
+    filters.TEXT | filters.VOICE | filters.AUDIO | filters.PHOTO | filters.Document.ALL
+)
+
+
+def attachment_of(message: Message) -> Optional[Attachment]:
+    if message.photo:
+        fitting = [p for p in message.photo if (p.file_size or 0) <= MAX_BYTES]
+        file, name, mime = (fitting or message.photo)[-1], "photo.jpg", "image/jpeg"
+    elif message.voice:
+        file, name, mime = message.voice, "voice.ogg", message.voice.mime_type or "audio/ogg"
+    elif message.audio or message.document:
+        file = message.audio or message.document
+        name, mime = file.file_name or "file", file.mime_type or ""
+    else:
+        return None
+
+    async def load() -> bytes:
+        return bytes(await (await file.get_file()).download_as_bytearray())
+
+    return Attachment(name, mime, load, file.file_size)
 
 
 def split_message(text: str, limit: int = MessageLimit.MAX_TEXT_LENGTH) -> List[str]:
@@ -50,7 +74,7 @@ class TelegramChannel:
             # Private chats only: replies can contain the user's personal data.
             app.add_handler(
                 MessageHandler(
-                    filters.TEXT & filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE,
+                    CONTENT & filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE,
                     self._on_message,
                 )
             )
@@ -96,7 +120,13 @@ class TelegramChannel:
         user = update.effective_user
         typing = asyncio.create_task(self._typing(context, update.effective_chat.id))
         try:
-            reply = await self.gateway.handle(f"tg:{user.id}", update.message.text, user.full_name)
+            message = update.message
+            reply = await self.gateway.handle(
+                f"tg:{user.id}",
+                message.text or message.caption or "",
+                user.full_name,
+                attachment_of(message),
+            )
         finally:
             typing.cancel()
         for part in split_message(reply or ""):

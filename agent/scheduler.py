@@ -3,7 +3,7 @@ import asyncio
 import logging
 from typing import Any, Dict, Set
 
-from agent import planner, users
+from agent import briefing, planner, users
 from agent.gateway import Gateway
 from agent.memory import deliver_to_history
 
@@ -44,6 +44,8 @@ class Scheduler:
             if job["kind"] == "reminder":
                 label = "রিমাইন্ডার" if users.ui_language(user_id) == "bn" else "Reminder"
                 text = f"⏰ {label}: {job['text']}"
+            elif job["kind"] == "briefing":
+                text = await asyncio.to_thread(briefing.compose, user_id, job["text"])
             else:
                 text = self._unsent.pop(job["id"], None)
                 if text is None:
@@ -61,6 +63,6 @@ class Scheduler:
                 self._unsent.pop(job["id"], None)
             return
         # Delivered: close the job before anything else so it is not sent twice.
-        planner.finish_job(job)
+        planner.finish_job(job, sent=bool(text))
         if text:
             deliver_to_history(user_id, text)

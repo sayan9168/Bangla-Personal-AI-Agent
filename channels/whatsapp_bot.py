@@ -3,7 +3,7 @@
 WhatsApp Web is handled by the Node process in bridge/whatsapp (Baileys):
 
     WhatsApp <-> bridge/whatsapp/index.js <-> POST /bridge/whatsapp/incoming (web/app.py)
-                                          <-- POST /send, GET /status (this file)
+                                          <-- POST /send, GET /status, GET /media (this file)
 
 Both directions carry the shared secret in the X-Bridge-Secret header.
 """
@@ -19,6 +19,7 @@ import httpx
 
 from agent import db, users
 from agent.gateway import Gateway
+from agent.media import Attachment
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -93,23 +94,35 @@ class WhatsAppChannel:
         )
 
     async def on_message(
-        self, phone: str, text: str, is_self: bool, name: Optional[str]
+        self,
+        phone: str,
+        text: str,
+        is_self: bool,
+        name: Optional[str],
+        attachment: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
         user_id = f"wa:{phone}"
         if is_self:  # the owner writing in their own "Message yourself" chat
             users.set_owner(user_id)
-        return await self.gateway.handle(user_id, text, name)
+        file = None
+        if attachment:
+
+            async def load() -> bytes:
+                return (await self._request("GET", f"/media/{attachment['id']}")).content
+
+            file = Attachment(attachment["name"], attachment["mime"], load, attachment["size"])
+        return await self.gateway.handle(user_id, text, name, file)
 
     # --- bridge API -----------------------------------------------------
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> Dict[str, Any]:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             r = await client.request(
                 method, self.url + path, headers={"X-Bridge-Secret": self.secret}, **kwargs
             )
         if r.is_error:
             raise RuntimeError(f"WhatsApp bridge: {r.status_code} {r.text[:200]}")
-        return r.json()
+        return r
 
     async def send(self, user_id: str, text: str) -> None:
         await self._request("POST", "/send", json={"to": user_id.removeprefix("wa:"), "text": text})
@@ -121,7 +134,7 @@ class WhatsAppChannel:
         if self.problem:
             return {"state": "error", "error": self.problem}
         try:
-            return await self._request("GET", "/status")
+            return (await self._request("GET", "/status")).json()
         except (httpx.HTTPError, RuntimeError) as exc:
             return {"state": "starting", "error": str(exc) or type(exc).__name__}
 

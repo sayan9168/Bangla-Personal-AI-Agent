@@ -70,7 +70,39 @@ CREATE TABLE IF NOT EXISTS events (
     job_id INTEGER              -- reminder that belongs to this event
 );
 CREATE INDEX IF NOT EXISTS events_user ON events(user_id, starts_at);
+-- Every address a user writes from. Linked addresses share one user_id.
+CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    last_used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS todos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    done_at INTEGER,            -- NULL = open
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS todos_user ON todos(user_id, done_at);
+CREATE TABLE IF NOT EXISTS expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,    -- in 1/100 of the currency
+    category TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    day TEXT NOT NULL,          -- YYYY-MM-DD, the user's local date
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS expenses_user ON expenses(user_id, day);
 """
+
+# Changes to tables that already exist in someone's database. Append only.
+MIGRATIONS = [
+    "ALTER TABLE jobs ADD COLUMN last_sent INTEGER",
+]
+
+# Tables whose rows move when two addresses are linked.
+USER_TABLES = ("sessions", "memories", "jobs", "events", "todos", "expenses")
 
 _lock = threading.RLock()
 _conn: Optional[sqlite3.Connection] = None
@@ -89,10 +121,17 @@ def data_dir() -> Path:
 def _connection() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        _conn = sqlite3.connect(data_dir() / "agent.db", check_same_thread=False)
-        _conn.row_factory = sqlite3.Row
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.executescript(SCHEMA)
+        conn = sqlite3.connect(data_dir() / "agent.db", check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(SCHEMA)
+        done = conn.execute("PRAGMA user_version").fetchone()[0]
+        for version, statement in enumerate(MIGRATIONS[done:], start=done + 1):
+            with conn:
+                conn.execute("BEGIN")
+                conn.execute(statement)
+                conn.execute(f"PRAGMA user_version = {version}")
+        _conn = conn
     return _conn
 
 

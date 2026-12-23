@@ -11,7 +11,7 @@ const message = (key, text = 'hi') => ({ key: { id: '1', ...key }, message: { co
 test('a direct message from a contact', async () => {
   const got = await parseIncoming(message({ remoteJid: '919811111111@s.whatsapp.net' }), me, noLid)
   assert.deepEqual(got, {
-    jid: '919811111111@s.whatsapp.net', phone: '919811111111', text: 'hi', isSelf: false, name: 'Rina',
+    jid: '919811111111@s.whatsapp.net', phone: '919811111111', text: 'hi', isSelf: false, name: 'Rina', attachment: null,
   })
 })
 
@@ -47,6 +47,23 @@ test('disappearing and quoted texts are read', async () => {
   assert.equal((await parseIncoming(msg, me, noLid)).text, 'কেমন আছো')
 })
 
+test('voice, photo and document messages carry their attachment', async () => {
+  const parse = async (content) => {
+    const msg = message({ remoteJid: '919811111111@s.whatsapp.net' })
+    return parseIncoming({ ...msg, message: content }, me, noLid)
+  }
+  const voice = await parse({ audioMessage: { mimetype: 'audio/ogg; codecs=opus', fileLength: 1200, ptt: true } })
+  assert.equal(voice.text, '')
+  assert.deepEqual(voice.attachment, { mime: 'audio/ogg; codecs=opus', name: 'voice.ogg', size: 1200 })
+  const document = await parse({
+    documentWithCaptionMessage: {
+      message: { documentMessage: { mimetype: 'application/pdf', fileName: 'বিল.pdf', fileLength: '9', caption: 'দেখো' } },
+    },
+  })
+  assert.equal(document.text, 'দেখো')
+  assert.deepEqual(document.attachment, { mime: 'application/pdf', name: 'বিল.pdf', size: 9 })
+})
+
 test('SeenIds drops repeats and stays bounded', () => {
   const seen = new SeenIds(2)
   assert.deepEqual(['a', 'a', 'b', 'c', 'a'].map((id) => seen.add(id)), [true, false, true, true, true])
@@ -58,6 +75,7 @@ before(async () => {
   api = createApi('s3cret', {
     status: () => ({ state: 'connected' }),
     send: async (to, text) => sent.push([to, text]),
+    media: async (id) => (id === 'm1' ? Buffer.from([1, 2, 3]) : null),
     logout: async () => { throw new Error('WhatsApp is not connected') },
   })
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve))
@@ -77,4 +95,11 @@ test('the API checks the secret and its input', async () => {
   assert.equal((await send(JSON.stringify({ to: '919811111111', text: 'হাই' }))).status, 200)
   assert.deepEqual(sent, [['919811111111', 'হাই']])
   assert.equal((await call('/logout', { method: 'POST' })).status, 500)
+})
+
+test('media is served by id and needs the secret', async () => {
+  const get = (id, secret) => fetch(`${url}/media/${id}`, { headers: { 'X-Bridge-Secret': secret } })
+  assert.deepEqual([...new Uint8Array(await (await get('m1', 's3cret')).arrayBuffer())], [1, 2, 3])
+  assert.equal((await get('m2', 's3cret')).status, 404)
+  assert.equal((await get('m1', 'wrong')).status, 401)
 })

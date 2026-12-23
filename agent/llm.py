@@ -1,11 +1,14 @@
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional
 
 import httpx
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
-from config import settings
+from config import DEFAULT_MODELS, settings
+
+logger = logging.getLogger(__name__)
 
 
 class LLMConfigError(RuntimeError):
@@ -13,20 +16,53 @@ class LLMConfigError(RuntimeError):
 
 
 class LLMClient:
+    """The configured model, with the fallback provider behind it."""
+
+    def __init__(self):
+        self.clients: List[ProviderClient] = []
+        problem = None
+        fallback = settings.fallback_provider
+        for provider, model in (
+            (settings.llm_provider, settings.model),
+            (fallback, settings.fallback_model or DEFAULT_MODELS.get(fallback, "")),
+        ):
+            if not provider:
+                continue
+            try:
+                # With a fallback behind it, the main model need not be waited for.
+                retries = 0 if fallback and not self.clients else 2
+                self.clients.append(ProviderClient(provider, model, retries))
+            except LLMConfigError as exc:
+                problem = problem or exc
+        if not self.clients:
+            raise problem
+
+    def chat(
+        self, messages: List[Dict[str, Any]], tools: Optional[List[Dict]] = None
+    ) -> Dict[str, Any]:
+        for client in self.clients[:-1]:
+            try:
+                return client.chat(messages, tools)
+            except Exception as exc:
+                logger.warning("%s failed (%s), using the fallback", client.provider, exc)
+        return self.clients[-1].chat(messages, tools)
+
+
+class ProviderClient:
     """One interface over OpenAI, Groq and Ollama.
 
     `chat` returns {"content": str, "tool_calls": [{"id", "name", "arguments"}]}
     with `arguments` always a dict.
     """
 
-    def __init__(self):
-        self.provider = settings.llm_provider
-        self.model = settings.model
+    def __init__(self, provider: str, model: str, retries: int = 2):
+        self.provider = provider
+        self.model = model
         self.client: Optional[OpenAI] = None
         if self.provider == "ollama":
             return
 
-        key = settings.openai_api_key if self.provider == "openai" else settings.groq_api_key
+        key = settings.api_key(provider)
         if not key:
             raise LLMConfigError(f"{self.provider.upper()}_API_KEY is not set in .env")
         base_url = "https://api.groq.com/openai/v1" if self.provider == "groq" else None
@@ -59,9 +95,19 @@ class LLMClient:
         if effort := self._reasoning_effort():
             kwargs["reasoning_effort"] = effort
 
-        msg = self.client.chat.completions.create(**kwargs).choices[0].message
+        try:
+            response = self.client.chat.completions.create(**kwargs)
+        except BadRequestError as exc:
+            # Groq answers this when the model wrote a malformed tool call. Usually
+            # the next attempt is fine.
+            if exc.code != "tool_use_failed":
+                raise
+            response = self.client.chat.completions.create(**kwargs)
+        if not response.choices:
+            return {"content": "", "tool_calls": []}
+        msg = response.choices[0].message
         return {
-            "content": msg.content or "",
+            "content": _visible(msg.content),
             "tool_calls": [
                 {
                     "id": call.id,
@@ -91,7 +137,7 @@ class LLMClient:
             r.raise_for_status()
             message = r.json().get("message", {})
         return {
-            "content": message.get("content") or "",
+            "content": _visible(message.get("content")),
             "tool_calls": [
                 {
                     "id": f"call_{i}",
@@ -101,6 +147,11 @@ class LLMClient:
                 for i, call in enumerate(message.get("tool_calls") or [])
             ],
         }
+
+
+def _visible(content: Optional[str]) -> str:
+    """Drop the reasoning that some open models put in front of the answer."""
+    return re.sub(r"(?s)^\s*<think>.*?</think>\s*", "", content or "")
 
 
 def _parse_arguments(raw: Any) -> Dict[str, Any]:
@@ -133,6 +184,15 @@ def _to_ollama(message: Dict[str, Any]) -> Dict[str, Any]:
                     }
                 }
                 for call in message["tool_calls"]
+            ],
+        }
+    if isinstance(message["content"], list):  # text and images
+        parts = message["content"]
+        return {
+            "role": message["role"],
+            "content": "\n".join(p["text"] for p in parts if p["type"] == "text"),
+            "images": [
+                p["image_url"]["url"].partition(",")[2] for p in parts if p["type"] == "image_url"
             ],
         }
     return message
